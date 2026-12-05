@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -258,10 +259,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   void _toggleControls() {
+    _hideTimer?.cancel();
     setState(() => _controlsVisible = !_controlsVisible);
-    if (_controlsVisible) {
-      _hideTimer?.cancel();
-    }
   }
 
   Future<void> _toggleFullscreen() async {
@@ -401,6 +400,12 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
             spacing: 12,
           ),
           onPageChanged: _onPageChanged,
+          onGeneralTap: (_, _, details) {
+            if (details.type == PdfViewerGeneralTapType.tap) {
+              _toggleControls();
+            }
+            return false;
+          },
         ),
       ),
     );
@@ -414,6 +419,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     final page = _textPage;
     final textColor = Color(settings.textColor);
     final background = Color(settings.backgroundColor);
+    final hasSelectableText =
+        !_textFailed && page != null && (page.hasText || _loadingText);
 
     Widget content;
     if (_textFailed) {
@@ -458,7 +465,8 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         ),
       );
     } else {
-      content = SelectionArea(
+      content = _SelectableReadingTap(
+        onTap: _toggleControls,
         child: ListView(
           controller: _textScroll,
           padding: EdgeInsets.fromLTRB(
@@ -472,12 +480,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < page.paragraphs.length; i++) ...[
                       if (i > 0) SizedBox(height: settings.fontSize * 0.85),
                       Text(
                         page.paragraphs[i],
+                        textAlign: TextAlign.justify,
                         style: TextStyle(
                           fontFamily: settings.fontFamily,
                           fontSize: settings.fontSize,
@@ -497,7 +506,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onTap: _toggleControls,
+      onTap: hasSelectableText ? null : _toggleControls,
       child: ColoredBox(
         color: background,
         child: Stack(
@@ -530,6 +539,61 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           ],
         ),
       ),
+    );
+  }
+}
+
+class _SelectableReadingTap extends StatefulWidget {
+  const _SelectableReadingTap({required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_SelectableReadingTap> createState() => _SelectableReadingTapState();
+}
+
+class _SelectableReadingTapState extends State<_SelectableReadingTap> {
+  final _pointers = <int>{};
+  PointerDownEvent? _tapStart;
+
+  @override
+  Widget build(BuildContext context) {
+    // Observa o toque sem disputar os gestos de seleção e rolagem do texto.
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (event) {
+        _pointers.add(event.pointer);
+        _tapStart = _pointers.length == 1 && event.buttons == kPrimaryButton
+            ? event
+            : null;
+      },
+      onPointerMove: (event) {
+        final start = _tapStart;
+        if (start == null || event.pointer != start.pointer) return;
+        final slop = computeHitSlop(
+          event.kind,
+          MediaQuery.gestureSettingsOf(context),
+        );
+        if ((event.position - start.position).distance > slop) {
+          _tapStart = null;
+        }
+      },
+      onPointerCancel: (event) {
+        _pointers.remove(event.pointer);
+        _tapStart = null;
+      },
+      onPointerUp: (event) {
+        final start = _tapStart;
+        _pointers.remove(event.pointer);
+        _tapStart = null;
+        if (start != null &&
+            start.pointer == event.pointer &&
+            event.timeStamp - start.timeStamp < kLongPressTimeout) {
+          widget.onTap();
+        }
+      },
+      child: SelectionArea(child: widget.child),
     );
   }
 }

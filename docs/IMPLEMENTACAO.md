@@ -70,8 +70,10 @@ flutter pub get
 flutter run -d linux
 flutter test
 flutter analyze
-flutter build apk --debug
-flutter build linux
+ANDROID_USER_HOME="$HOME/.android/livro" flutter build apk --release
+flutter build linux --release
 ```
 
-Artefatos: `dist/livro-android-debug.apk` e `dist/livro-linux-x64.tar.gz`. Para Linux extraia o arquivo e execute `bundle/livro`, mantendo `lib/` e `data/` junto ao binário. O APK debug serve para instalação e teste; publicação requer assinatura e configuração de release.
+Os instaladores ficam em [`instaladores/`](../instaladores/). A versão 1.0.1 inclui um APK universal Android e um pacote `.deb` para Debian 12 amd64. No Debian, execute `sudo apt install ./instaladores/livro_1.0.1_amd64.deb` e abra o app com `livro`. O APK usa uma chave de desenvolvimento mantida fora do repositório em `~/.android/livro/debug.keystore` para preservar a assinatura entre builds.
+
+O APK 1.0.1 é para instalações novas. A atualização sobre uma instalação da 1.0.0 exige a chave de assinatura da versão anterior.

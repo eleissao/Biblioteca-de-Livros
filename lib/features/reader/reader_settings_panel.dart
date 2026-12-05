@@ -269,6 +269,7 @@ class _TextPreview extends StatelessWidget {
           'Era uma vez um leitor que ajustava o texto ao seu jeito. '
           'Aqui você vê como a fonte, a entrelinha e as margens ficam '
           'antes de abrir um livro.',
+          textAlign: TextAlign.justify,
           style: TextStyle(
             fontFamily: settings.fontFamily,
             fontSize: settings.fontSize,

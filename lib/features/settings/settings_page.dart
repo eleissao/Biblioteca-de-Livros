@@ -100,7 +100,7 @@ class SettingsPage extends ConsumerWidget {
                     const SizedBox(width: 12),
                     Expanded(child: Text('Livro', style: text.titleLarge)),
                     Text(
-                      'versão 1.0.0',
+                      'versão 1.0.1',
                       style: text.bodySmall?.copyWith(
                         color: tokens.textSecondary,
                       ),
