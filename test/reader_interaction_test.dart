@@ -1,11 +1,16 @@
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
+
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:livro/app/app.dart';
 import 'package:livro/app/providers.dart';
+import 'package:livro/core/app_paths.dart';
+import 'package:livro/core/file_storage_service_io.dart';
 import 'package:livro/data/app_database.dart';
 import 'package:livro/features/reader/reader_settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +22,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late File pdf;
+  late File cover;
   setUpAll(() async {
     final directory = await Directory.systemTemp.createTemp('livro_reader_');
     addTearDown(() => directory.delete(recursive: true));
@@ -24,6 +30,8 @@ void main() {
     await pdfrxFlutterInitialize();
     pdf = await File('${directory.path}/leitura.pdf')
         .writeAsBytes(pdfWithTextAndBlankPage());
+    cover = await File('${directory.path}/capa.png')
+        .writeAsBytes(img.encodePng(img.Image(width: 12, height: 20)));
   });
 
   testWidgets('toques no PDF original alternam as duas barras', (tester) async {
@@ -54,6 +62,7 @@ void main() {
       expect(tester.widget<Text>(paragraph).textAlign, TextAlign.justify);
 
       expect(tester.getSize(paragraph).width, 720);
+      expect(find.text('Leitura de teste'), findsNWidgets(2));
       _expectControls(visible: true, mode: ReaderMode.adapted);
       await tester.tap(paragraph);
       await _finishTap(tester);
@@ -67,9 +76,45 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  for (final mode in ReaderMode.values) {
+    testWidgets('swipe horizontal vira a página no modo ${mode.name}', (
+      tester,
+    ) async {
+      await _openReader(tester, pdf, mode, cover: cover);
+      final viewer = find.byType(PdfViewer, skipOffstage: false);
+      await _waitFor(
+        tester,
+        () => tester.widget<PdfViewer>(viewer).controller?.isReady ?? false,
+      );
+      if (mode == ReaderMode.adapted) {
+        await _waitFor(tester, () => find.byType(Image).evaluate().isNotEmpty);
+        expect(
+          tester.widget<Image>(find.byType(Image)).semanticLabel,
+          'Capa de Leitura de teste',
+        );
+      }
+
+      final center = tester.getCenter(viewer);
+      await tester.dragFrom(center, const Offset(-180, 4));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('Página 2 de 2'), findsOneWidget);
+      if (mode == ReaderMode.adapted) expect(find.byType(Image), findsNothing);
+
+      await tester.dragFrom(center, const Offset(180, 4));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.textContaining('Página 1 de 2'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 }
 
-Future<void> _openReader(WidgetTester tester, File pdf, ReaderMode mode) async {
+Future<void> _openReader(
+  WidgetTester tester,
+  File pdf,
+  ReaderMode mode, {
+  File? cover,
+}) async {
   final db = AppDatabase(NativeDatabase.memory());
   addTearDown(db.close);
 
@@ -82,6 +127,7 @@ Future<void> _openReader(WidgetTester tester, File pdf, ReaderMode mode) async {
             title: 'Leitura de teste',
             originalFileName: 'leitura.pdf',
             storedPath: pdf.path,
+            coverPath: Value(cover?.path),
             pageCount: 2,
             fileSize: pdf.lengthSync(),
             fileHash: 'book',
@@ -93,6 +139,16 @@ Future<void> _openReader(WidgetTester tester, File pdf, ReaderMode mode) async {
     ProviderScope(
       overrides: [
         databaseProvider.overrideWithValue(db),
+        fileStorageServiceProvider.overrideWithValue(
+          NativeFileStorageService(
+            AppPaths(
+              support: pdf.parent,
+              books: pdf.parent,
+              covers: pdf.parent,
+              temp: pdf.parent,
+            ),
+          ),
+        ),
         initialLocationProvider.overrideWithValue('/reader/book'),
         initialReaderSettingsProvider.overrideWithValue(
           ReaderSettings(mode: mode),

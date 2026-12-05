@@ -21,7 +21,7 @@ void main() {
       final file = File('${directory.path}/refluxo.pdf');
       await file.writeAsBytes(pdfWithTextAndBlankPage());
 
-      final session = await const PdfService().openTextSession(file);
+      final session = await const PdfService().openTextSession(file.path);
       addTearDown(session.dispose);
 
       final page = await session.loadPage(1);

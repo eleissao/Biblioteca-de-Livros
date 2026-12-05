@@ -1,12 +1,9 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path/path.dart' as p;
-import 'package:uuid/uuid.dart';
 
-import '../core/app_paths.dart';
 import '../core/failures.dart';
 import '../core/file_storage_service.dart';
 import '../core/import_service.dart';
@@ -16,11 +13,6 @@ import '../data/library_repository.dart';
 import '../data/settings_repository.dart';
 import '../features/reader/reader_settings.dart';
 import 'theme/theme_registry.dart';
-
-/// Preenchidos no `main()` após resolver diretórios e abrir o banco.
-final appPathsProvider = Provider<AppPaths>(
-  (ref) => throw UnimplementedError('appPathsProvider precisa de override'),
-);
 
 final databaseProvider = Provider<AppDatabase>(
   (ref) => throw UnimplementedError('databaseProvider precisa de override'),
@@ -43,8 +35,27 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
 );
 
 final fileStorageServiceProvider = Provider<FileStorageService>(
-  (ref) => FileStorageService(ref.watch(appPathsProvider)),
+  (ref) => throw UnimplementedError(
+    'fileStorageServiceProvider precisa de override',
+  ),
 );
+
+final storedPdfProvider = FutureProvider.autoDispose.family<StoredPdf?, String>(
+  (ref, path) async {
+    final pdf = await ref.watch(fileStorageServiceProvider).openPdf(path);
+    if (!ref.mounted) {
+      pdf?.release?.call();
+      return null;
+    }
+    if (pdf?.release case final release?) ref.onDispose(release);
+    return pdf;
+  },
+);
+
+final coverBytesProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>(
+      (ref, path) => ref.watch(fileStorageServiceProvider).readCover(path),
+    );
 
 final pdfServiceProvider = Provider<PdfService>((ref) => const PdfService());
 
@@ -205,7 +216,9 @@ class ImportController extends Notifier<ImportState> {
   Future<BookRow?> importPicked(PlatformFile picked) async {
     state = const ImportState(importing: true);
     try {
-      final source = await _materialize(picked);
+      final source = await ref
+          .read(fileStorageServiceProvider)
+          .prepareImport(picked);
       final book = await ref.read(importServiceProvider).import(source);
       state = ImportState(lastImported: book);
       return book;
@@ -222,21 +235,6 @@ class ImportController extends Notifier<ImportState> {
       );
       return null;
     }
-  }
-
-  Future<ImportSource> _materialize(PlatformFile picked) async {
-    final directPath = picked.path;
-    if (directPath != null) {
-      return ImportSource(file: File(directPath), displayName: picked.name);
-    }
-    final paths = ref.read(appPathsProvider);
-    final temp = File(
-      p.join(paths.temp.path, 'import_${const Uuid().v4()}.pdf'),
-    );
-    final sink = temp.openWrite();
-    await sink.addStream(picked.readAsByteStream());
-    await sink.close();
-    return ImportSource(file: temp, displayName: picked.name, temporary: true);
   }
 
   void clearFailure() {

@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +17,7 @@ import '../../data/app_database.dart';
 import '../../data/library_repository.dart';
 import 'reader_settings.dart';
 import 'reader_settings_panel.dart';
+import 'reader_status_bar.dart';
 
 class ReaderPage extends ConsumerWidget {
   const ReaderPage({super.key, required this.bookId});
@@ -47,25 +48,38 @@ class ReaderPage extends ConsumerWidget {
             message: 'Ele pode ter sido removido da biblioteca.',
           );
         }
-        if (!File(row.storedPath).existsSync()) {
-          return const _ReaderMessage(
-            icon: Icons.insert_drive_file_outlined,
-            title: 'Arquivo ausente',
-            message:
-                'O PDF deste livro não está mais no armazenamento do '
-                'aplicativo. Exclua o livro e importe novamente.',
-          );
-        }
-        return _ReaderView(key: ValueKey(row.id), book: row);
+        final pdf = ref.watch(storedPdfProvider(row.storedPath));
+        return pdf.when(
+          loading: () => const _ReaderLoading(title: 'Abrindo o PDF'),
+          error: (error, stack) => const _ReaderMessage(
+            icon: Icons.error_outline_rounded,
+            title: 'Não foi possível abrir o PDF',
+            message: 'Feche e tente novamente.',
+          ),
+          data: (file) => file == null
+              ? const _ReaderMessage(
+                  icon: Icons.insert_drive_file_outlined,
+                  title: 'Arquivo ausente',
+                  message:
+                      'O PDF deste livro não está mais no armazenamento do '
+                      'aplicativo. Exclua o livro e importe novamente.',
+                )
+              : _ReaderView(
+                  key: ValueKey(row.id),
+                  book: row,
+                  location: file.location,
+                ),
+        );
       },
     );
   }
 }
 
 class _ReaderView extends ConsumerStatefulWidget {
-  const _ReaderView({super.key, required this.book});
+  const _ReaderView({super.key, required this.book, required this.location});
 
   final BookRow book;
+  final String location;
 
   @override
   ConsumerState<_ReaderView> createState() => _ReaderViewState();
@@ -74,7 +88,9 @@ class _ReaderView extends ConsumerStatefulWidget {
 class _ReaderViewState extends ConsumerState<_ReaderView>
     with WidgetsBindingObserver {
   final PdfViewerController _pdf = PdfViewerController();
-  final ScrollController _textScroll = ScrollController();
+  final ScrollController _textScroll = ScrollController(
+    keepScrollOffset: false,
+  );
 
   late final LibraryRepository _library;
   late final Debouncer<int> _progress;
@@ -88,7 +104,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   bool _fullscreen = false;
   Timer? _hideTimer;
 
-  PdfTextSession? _textSession;
+  Future<PdfTextSession>? _textSession;
   PdfTextPage? _textPage;
   bool _loadingText = false;
   bool _textFailed = false;
@@ -101,7 +117,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _library = ref.read(libraryRepositoryProvider);
     _mode = ref.read(readerSettingsControllerProvider).mode;
     _progress = Debouncer<int>(
-      duration: const Duration(milliseconds: 1500),
+      duration: Duration(milliseconds: kIsWeb ? 200 : 1500),
       onFlush: _persistPage,
     );
     _textScroll.addListener(() {
@@ -124,10 +140,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     _hideTimer?.cancel();
     _progress.flush();
     _progress.dispose();
-    _textSession?.dispose();
+    final textSession = _textSession;
+    if (textSession != null) {
+      unawaited(
+        textSession.then<void>(
+          (session) => session.dispose(),
+          onError: (Object _, StackTrace _) {},
+        ),
+      );
+    }
     _textScroll.dispose();
     if (_fullscreen) {
-      if (Platform.isLinux) {
+      if (defaultTargetPlatform == TargetPlatform.linux) {
         unawaited(windowManager.setFullScreen(false));
       } else {
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -193,7 +217,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     if (_mode != ReaderMode.adapted) {
       return;
     }
-    if (_textPage?.pageNumber == page && !_textFailed) {
+    if (_textPage?.pageNumber == page && !_textFailed && !_loadingText) {
       return;
     }
     final request = ++_textRequest;
@@ -203,10 +227,15 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     });
 
     try {
-      _textSession ??= await ref
+      final opening = _textSession ??= ref
           .read(pdfServiceProvider)
-          .openTextSession(File(widget.book.storedPath));
-      final result = await _textSession!.loadPage(page);
+          .openTextSession(widget.location);
+      final session = await opening.onError<Object>((error, stack) {
+        if (identical(_textSession, opening)) _textSession = null;
+        Error.throwWithStackTrace(error, stack);
+      });
+      if (!mounted || request != _textRequest || _page != page) return;
+      final result = await session.loadPage(page);
       if (!mounted || request != _textRequest || _page != page) {
         return;
       }
@@ -215,7 +244,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         _loadingText = false;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _textScroll.hasClients) {
+        if (mounted &&
+            request == _textRequest &&
+            _mode == ReaderMode.adapted &&
+            _textScroll.hasClients) {
           _textScroll.jumpTo(
             _textOffset.clamp(0, _textScroll.position.maxScrollExtent),
           );
@@ -238,19 +270,20 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     }
     setState(() => _page = page);
     _progress.schedule(page);
-    if (_mode == ReaderMode.adapted) {
-      _loadText(page);
-    }
+    if (kIsWeb) unawaited(_progress.flush());
   }
 
   void _goToPage(int page) {
     final target = page.clamp(1, widget.book.pageCount);
-    if (target == _page) {
+    if (target == _page ||
+        !_restored ||
+        (_mode == ReaderMode.original && !_pdf.isReady)) {
       return;
     }
     _textOffset = 0;
     setState(() => _page = target);
     _progress.schedule(target);
+    if (kIsWeb) unawaited(_progress.flush());
     if (_mode == ReaderMode.adapted) {
       _loadText(target);
     } else {
@@ -264,9 +297,10 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
   }
 
   Future<void> _toggleFullscreen() async {
+    if (kIsWeb) return;
     final next = !_fullscreen;
     setState(() => _fullscreen = next);
-    if (Platform.isLinux) {
+    if (defaultTargetPlatform == TargetPlatform.linux) {
       await windowManager.setFullScreen(next);
       return;
     }
@@ -335,49 +369,72 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     });
 
     final textStyle = Theme.of(context).textTheme;
+    final adapted = _mode == ReaderMode.adapted;
+    final background = adapted
+        ? Color(settings.backgroundColor)
+        : tokens.background;
+    final topBackground = adapted ? background : tokens.surface;
 
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _onKey,
-      child: Scaffold(
-        backgroundColor: tokens.background,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: _restored
-                  ? IndexedStack(
-                      index: _mode == ReaderMode.original ? 0 : 1,
-                      children: [
-                        _buildOriginal(tokens),
-                        _buildAdapted(settings, tokens, textStyle),
-                      ],
-                    )
-                  : _ReaderLoading(title: widget.book.title),
-            ),
-            _TopBar(
-              visible: _controlsVisible,
-              title: widget.book.title,
-              subtitle: 'Página $_page de ${widget.book.pageCount}',
-              mode: _mode,
-              fullscreen: _fullscreen,
-              onBack: _exit,
-              onToggleMode: () => _setMode(
-                _mode == ReaderMode.original
-                    ? ReaderMode.adapted
-                    : ReaderMode.original,
+    return ReaderStatusBar(
+      color: _controlsVisible ? topBackground : background,
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: _onKey,
+        child: Scaffold(
+          backgroundColor: background,
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: SafeArea(
+                  child: _restored
+                      ? _ReadingGestures(
+                          mode: _mode,
+                          canSwipe: () =>
+                              adapted ||
+                              (_pdf.isReady &&
+                                  _pdf.currentZoom <= _pdf.coverScale * 1.02),
+                          onSwipe: (step) => _goToPage(_page + step),
+                          onTap: adapted ? _toggleControls : null,
+                          child: IndexedStack(
+                            index: adapted ? 1 : 0,
+                            children: [
+                              _buildOriginal(tokens),
+                              _buildAdapted(settings, textStyle),
+                            ],
+                          ),
+                        )
+                      : _ReaderLoading(title: widget.book.title),
+                ),
               ),
-              onSettings: () => showReaderSettingsSheet(context),
-              onFullscreen: _toggleFullscreen,
-            ),
-            _BottomBar(
-              visible: _controlsVisible,
-              page: _page,
-              totalPages: widget.book.pageCount,
-              onPrevious: () => _goToPage(_page - 1),
-              onNext: () => _goToPage(_page + 1),
-              onGoToPage: _goToPage,
-            ),
-          ],
+              _TopBar(
+                visible: _controlsVisible,
+                title: widget.book.title,
+                subtitle: 'Página $_page de ${widget.book.pageCount}',
+                mode: _mode,
+                fullscreen: _fullscreen,
+                background: topBackground,
+                foreground: adapted
+                    ? Color(settings.textColor)
+                    : tokens.textPrimary,
+                onBack: _exit,
+                onToggleMode: () => _setMode(
+                  _mode == ReaderMode.original
+                      ? ReaderMode.adapted
+                      : ReaderMode.original,
+                ),
+                onSettings: () => showReaderSettingsSheet(context),
+                onFullscreen: _toggleFullscreen,
+              ),
+              _BottomBar(
+                visible: _controlsVisible,
+                page: _page,
+                totalPages: widget.book.pageCount,
+                onPrevious: () => _goToPage(_page - 1),
+                onNext: () => _goToPage(_page + 1),
+                onGoToPage: _goToPage,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -388,7 +445,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       behavior: HitTestBehavior.translucent,
       onTap: _toggleControls,
       child: PdfViewer.file(
-        widget.book.storedPath,
+        widget.location,
         controller: _pdf,
         initialPageNumber: _restoredPage,
         params: PdfViewerParams(
@@ -411,19 +468,15 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
     );
   }
 
-  Widget _buildAdapted(
-    ReaderSettings settings,
-    AppTokens tokens,
-    TextTheme textStyle,
-  ) {
-    final page = _textPage;
+  Widget _buildAdapted(ReaderSettings settings, TextTheme textStyle) {
+    final page = _textPage?.pageNumber == _page ? _textPage : null;
     final textColor = Color(settings.textColor);
     final background = Color(settings.backgroundColor);
-    final hasSelectableText =
-        !_textFailed && page != null && (page.hasText || _loadingText);
+    final showCover = _mode == ReaderMode.adapted && _page == 1;
+    final paragraphs = page?.paragraphs ?? const <String>[];
 
     Widget content;
-    if (_textFailed) {
+    if (_textFailed && !showCover) {
       content = _AdaptedNotice(
         color: textColor,
         icon: Icons.error_outline_rounded,
@@ -440,13 +493,13 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
           child: const Text('Usar modo original'),
         ),
       );
-    } else if (page == null) {
+    } else if (page == null && !showCover) {
       content = Center(
         child: CircularProgressIndicator(
           color: textColor.withValues(alpha: 0.7),
         ),
       );
-    } else if (!page.hasText && !_loadingText) {
+    } else if (!showCover && page?.hasText == false) {
       content = _AdaptedNotice(
         color: textColor,
         icon: Icons.image_not_supported_outlined,
@@ -465,8 +518,7 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
         ),
       );
     } else {
-      content = _SelectableReadingTap(
-        onTap: _toggleControls,
+      content = SelectionArea(
         child: ListView(
           controller: _textScroll,
           padding: EdgeInsets.fromLTRB(
@@ -482,10 +534,18 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    for (var i = 0; i < page.paragraphs.length; i++) ...[
+                    if (showCover) ...[
+                      _AdaptedCover(
+                        title: widget.book.title,
+                        path: widget.book.coverPath,
+                        color: textColor,
+                      ),
+                      if (page?.hasText == true) const SizedBox(height: 32),
+                    ],
+                    for (var i = 0; i < paragraphs.length; i++) ...[
                       if (i > 0) SizedBox(height: settings.fontSize * 0.85),
                       Text(
-                        page.paragraphs[i],
+                        paragraphs[i],
                         textAlign: TextAlign.justify,
                         style: TextStyle(
                           fontFamily: settings.fontFamily,
@@ -504,96 +564,168 @@ class _ReaderViewState extends ConsumerState<_ReaderView>
       );
     }
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: hasSelectableText ? null : _toggleControls,
-      child: ColoredBox(
-        color: background,
-        child: Stack(
-          children: [
-            Positioned.fill(child: content),
-            if (_loadingText)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: LinearProgressIndicator(
-                  minHeight: 2,
-                  color: textColor.withValues(alpha: 0.6),
-                  backgroundColor: Colors.transparent,
-                ),
+    return ColoredBox(
+      color: background,
+      child: Stack(
+        children: [
+          Positioned.fill(child: content),
+          if (_loadingText)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                color: textColor.withValues(alpha: 0.6),
+                backgroundColor: Colors.transparent,
               ),
-            if (page != null && page.hasText && !_loadingText)
-              Positioned(
-                right: 16,
-                bottom: 14,
-                child: IgnorePointer(
-                  child: Text(
-                    '${page.pageNumber}',
-                    style: textStyle.labelSmall?.copyWith(
-                      color: textColor.withValues(alpha: 0.4),
-                    ),
+            ),
+          if (page != null && page.hasText && !_loadingText)
+            Positioned(
+              right: 16,
+              bottom: 14,
+              child: IgnorePointer(
+                child: Text(
+                  '${page.pageNumber}',
+                  style: textStyle.labelSmall?.copyWith(
+                    color: textColor.withValues(alpha: 0.4),
                   ),
                 ),
               ),
-          ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AdaptedCover extends ConsumerWidget {
+  const _AdaptedCover({
+    required this.title,
+    required this.path,
+    required this.color,
+  });
+
+  final String title;
+  final String? path;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final titlePage = Text(
+      title,
+      textAlign: TextAlign.center,
+      style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: color),
+    );
+    final coverPath = path;
+    final bytes = coverPath == null || coverPath.isEmpty
+        ? null
+        : ref.watch(coverBytesProvider(coverPath)).value;
+    if (bytes == null) return titlePage;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 480,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.65,
+        ),
+        child: Image.memory(
+          bytes,
+          fit: BoxFit.contain,
+          semanticLabel: 'Capa de $title',
+          errorBuilder: (context, error, stack) => titlePage,
         ),
       ),
     );
   }
 }
 
-class _SelectableReadingTap extends StatefulWidget {
-  const _SelectableReadingTap({required this.onTap, required this.child});
+class _ReadingGestures extends StatefulWidget {
+  const _ReadingGestures({
+    required this.mode,
+    required this.canSwipe,
+    required this.onSwipe,
+    required this.onTap,
+    required this.child,
+  });
 
-  final VoidCallback onTap;
+  final ReaderMode mode;
+  final bool Function() canSwipe;
+  final ValueChanged<int> onSwipe;
+  final VoidCallback? onTap;
   final Widget child;
 
   @override
-  State<_SelectableReadingTap> createState() => _SelectableReadingTapState();
+  State<_ReadingGestures> createState() => _ReadingGesturesState();
 }
 
-class _SelectableReadingTapState extends State<_SelectableReadingTap> {
+class _ReadingGesturesState extends State<_ReadingGestures> {
   final _pointers = <int>{};
-  PointerDownEvent? _tapStart;
+  PointerDownEvent? _start;
+  bool _moved = false;
+  bool _swipe = false;
+
+  @override
+  void didUpdateWidget(_ReadingGestures oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.mode != widget.mode) _start = null;
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Observa o toque sem disputar os gestos de seleção e rolagem do texto.
+    // Observe pointer motion without competing with PDF zoom or text selection.
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (event) {
         _pointers.add(event.pointer);
-        _tapStart = _pointers.length == 1 && event.buttons == kPrimaryButton
+        _start = _pointers.length == 1 && event.buttons == kPrimaryButton
             ? event
             : null;
+        _moved = false;
+        _swipe =
+            _start != null &&
+            event.kind == PointerDeviceKind.touch &&
+            widget.canSwipe();
       },
       onPointerMove: (event) {
-        final start = _tapStart;
+        final start = _start;
         if (start == null || event.pointer != start.pointer) return;
+        final delta = event.position - start.position;
         final slop = computeHitSlop(
           event.kind,
           MediaQuery.gestureSettingsOf(context),
         );
-        if ((event.position - start.position).distance > slop) {
-          _tapStart = null;
+        if (!_moved && delta.distance > slop) {
+          _moved = true;
+          _swipe =
+              _swipe &&
+              delta.dx.abs() > delta.dy.abs() &&
+              event.timeStamp - start.timeStamp < kLongPressTimeout;
         }
       },
       onPointerCancel: (event) {
         _pointers.remove(event.pointer);
-        _tapStart = null;
+        _start = null;
       },
       onPointerUp: (event) {
-        final start = _tapStart;
+        final start = _start;
         _pointers.remove(event.pointer);
-        _tapStart = null;
-        if (start != null &&
-            start.pointer == event.pointer &&
-            event.timeStamp - start.timeStamp < kLongPressTimeout) {
-          widget.onTap();
+        _start = null;
+        if (start == null || event.pointer != start.pointer) return;
+
+        final elapsed = event.timeStamp - start.timeStamp;
+        final delta = event.position - start.position;
+        if (_swipe &&
+            widget.canSwipe() &&
+            elapsed < const Duration(milliseconds: 650) &&
+            delta.dx.abs() >= 64 &&
+            delta.dx.abs() >= delta.dy.abs() * 1.5) {
+          widget.onSwipe(delta.dx < 0 ? 1 : -1);
+        } else if (!_moved && elapsed < kLongPressTimeout) {
+          widget.onTap?.call();
         }
       },
-      child: SelectionArea(child: widget.child),
+      child: widget.child,
     );
   }
 }
@@ -631,6 +763,8 @@ class _TopBar extends StatelessWidget {
     required this.subtitle,
     required this.mode,
     required this.fullscreen,
+    required this.background,
+    required this.foreground,
     required this.onBack,
     required this.onToggleMode,
     required this.onSettings,
@@ -642,6 +776,8 @@ class _TopBar extends StatelessWidget {
   final String subtitle;
   final ReaderMode mode;
   final bool fullscreen;
+  final Color background;
+  final Color foreground;
   final VoidCallback onBack;
   final VoidCallback onToggleMode;
   final VoidCallback onSettings;
@@ -663,7 +799,7 @@ class _TopBar extends StatelessWidget {
         ignoring: !visible,
         child: Container(
           decoration: BoxDecoration(
-            color: tokens.surface.withValues(alpha: 0.97),
+            color: background,
             border: Border(bottom: BorderSide(color: tokens.border)),
           ),
           child: SafeArea(
@@ -673,6 +809,7 @@ class _TopBar extends StatelessWidget {
               child: Row(
                 children: [
                   IconButton(
+                    color: foreground,
                     onPressed: onBack,
                     icon: const Icon(Icons.arrow_back_rounded),
                     tooltip: 'Voltar',
@@ -685,20 +822,19 @@ class _TopBar extends StatelessWidget {
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: text.titleSmall?.copyWith(
-                            color: tokens.textPrimary,
-                          ),
+                          style: text.titleSmall?.copyWith(color: foreground),
                         ),
                         Text(
                           '$subtitle · ${adapted ? 'adaptado' : 'original'}',
                           style: text.bodySmall?.copyWith(
-                            color: tokens.textSecondary,
+                            color: foreground.withValues(alpha: 0.78),
                           ),
                         ),
                       ],
                     ),
                   ),
                   IconButton(
+                    color: foreground,
                     onPressed: onToggleMode,
                     icon: Icon(
                       adapted
@@ -711,19 +847,22 @@ class _TopBar extends StatelessWidget {
                   ),
                   if (adapted)
                     IconButton(
+                      color: foreground,
                       onPressed: onSettings,
                       icon: const Icon(Icons.text_fields_rounded),
                       tooltip: 'Ajustes de leitura',
                     ),
-                  IconButton(
-                    onPressed: onFullscreen,
-                    icon: Icon(
-                      fullscreen
-                          ? Icons.fullscreen_exit_rounded
-                          : Icons.fullscreen_rounded,
+                  if (!kIsWeb)
+                    IconButton(
+                      color: foreground,
+                      onPressed: onFullscreen,
+                      icon: Icon(
+                        fullscreen
+                            ? Icons.fullscreen_exit_rounded
+                            : Icons.fullscreen_rounded,
+                      ),
+                      tooltip: fullscreen ? 'Sair da tela cheia' : 'Tela cheia',
                     ),
-                    tooltip: fullscreen ? 'Sair da tela cheia' : 'Tela cheia',
-                  ),
                 ],
               ),
             ),

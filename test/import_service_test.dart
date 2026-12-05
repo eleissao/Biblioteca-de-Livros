@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:livro/core/app_paths.dart';
 import 'package:livro/core/failures.dart';
-import 'package:livro/core/file_storage_service.dart';
+import 'package:livro/core/file_storage_service_io.dart';
 import 'package:livro/core/import_service.dart';
 import 'package:livro/core/pdf_service.dart';
 import 'package:livro/data/app_database.dart';
@@ -19,7 +19,7 @@ class _FakePdfService extends PdfService {
   final Uint8List? cover;
 
   @override
-  Future<PdfProbe> probe(File file, {int coverWidth = 560}) async {
+  Future<PdfProbe> probe(String location, {int coverWidth = 560}) async {
     return PdfProbe(pageCount: 4, coverJpeg: cover);
   }
 }
@@ -31,7 +31,7 @@ void main() {
   late AppPaths paths;
   late AppDatabase db;
   late LibraryRepository library;
-  late FileStorageService storage;
+  late NativeFileStorageService storage;
   late ImportService importer;
   late Uint8List coverJpeg;
 
@@ -52,7 +52,7 @@ void main() {
     );
     db = AppDatabase(NativeDatabase.memory());
     library = LibraryRepository(db);
-    storage = FileStorageService(paths);
+    storage = NativeFileStorageService(paths);
     coverJpeg = img.encodeJpg(img.Image(width: 2, height: 3));
     importer = ImportService(
       library: library,
@@ -79,7 +79,7 @@ void main() {
   test('importa, copia o PDF, grava capa e persiste o livro', () async {
     final source = await sourceFile('meu_livro.pdf');
     final book = await importer.import(
-      ImportSource(file: source, displayName: source.path),
+      storage.sourceFromFile(source, displayName: source.path),
     );
 
     expect(book.title, 'meu livro');
@@ -100,11 +100,11 @@ void main() {
   test('detecta duplicata pelo hash e informa o livro existente', () async {
     final source = await sourceFile('unico.pdf');
     final first = await importer.import(
-      ImportSource(file: source, displayName: source.path),
+      storage.sourceFromFile(source, displayName: source.path),
     );
 
     await expectLater(
-      importer.import(ImportSource(file: source, displayName: source.path)),
+      importer.import(storage.sourceFromFile(source, displayName: source.path)),
       throwsA(
         isA<AppFailure>()
             .having((f) => f.kind, 'kind', FailureKind.duplicate)
@@ -118,7 +118,7 @@ void main() {
     final file = File(p.join(root.path, 'falso.pdf'));
     await file.writeAsString('não é um pdf');
     await expectLater(
-      importer.import(ImportSource(file: file, displayName: file.path)),
+      importer.import(storage.sourceFromFile(file, displayName: file.path)),
       throwsA(
         isA<AppFailure>().having((f) => f.kind, 'kind', FailureKind.invalidPdf),
       ),
@@ -128,7 +128,7 @@ void main() {
   test('rejeita extensão diferente de PDF', () async {
     final file = await sourceFile('arquivo.txt');
     await expectLater(
-      importer.import(ImportSource(file: file, displayName: file.path)),
+      importer.import(storage.sourceFromFile(file, displayName: file.path)),
       throwsA(
         isA<AppFailure>().having((f) => f.kind, 'kind', FailureKind.invalidPdf),
       ),
@@ -143,7 +143,7 @@ void main() {
     );
     final source = await sourceFile('sem_capa.pdf');
     final book = await importer.import(
-      ImportSource(file: source, displayName: source.path),
+      storage.sourceFromFile(source, displayName: source.path),
     );
     expect(book.coverPath, isNull);
     expect(File(book.storedPath).existsSync(), isTrue);
@@ -152,7 +152,7 @@ void main() {
   test('excluir apaga só arquivos internos do aplicativo', () async {
     final source = await sourceFile('apagar.pdf');
     final book = await importer.import(
-      ImportSource(file: source, displayName: source.path),
+      storage.sourceFromFile(source, displayName: source.path),
     );
     final outside = File(p.join(root.path, 'fora.pdf'));
     await outside.writeAsString('intocável');
@@ -176,7 +176,11 @@ void main() {
   test('importação temporária remove o arquivo intermediário', () async {
     final tempFile = await sourceFile('intermediario.pdf');
     await importer.import(
-      ImportSource(file: tempFile, displayName: tempFile.path, temporary: true),
+      storage.sourceFromFile(
+        tempFile,
+        displayName: tempFile.path,
+        temporary: true,
+      ),
     );
     expect(tempFile.existsSync(), isFalse);
   });
@@ -184,7 +188,7 @@ void main() {
   test('progresso é salvo e lido por livro', () async {
     final source = await sourceFile('progresso.pdf');
     final book = await importer.import(
-      ImportSource(file: source, displayName: source.path),
+      storage.sourceFromFile(source, displayName: source.path),
     );
     await library.saveProgress(bookId: book.id, page: 3, totalPages: 4);
 

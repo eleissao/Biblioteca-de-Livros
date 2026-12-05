@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livro/core/file_storage_service_io.dart';
+
 import 'package:livro/app/app.dart';
 import 'package:livro/app/providers.dart';
 import 'package:livro/app/theme/app_tokens.dart';
@@ -219,8 +221,10 @@ Future<ProviderContainer> _openApp(
         initialReaderSettingsProvider.overrideWithValue(_reader),
         settingsRepositoryProvider.overrideWithValue(settings),
         booksWithProgressProvider.overrideWith((ref) => Stream.value(books)),
-        appPathsProvider.overrideWithValue(
-          AppPaths(support: temp, books: temp, covers: temp, temp: temp),
+        fileStorageServiceProvider.overrideWithValue(
+          NativeFileStorageService(
+            AppPaths(support: temp, books: temp, covers: temp, temp: temp),
+          ),
         ),
       ],
       child: const LivroApp(),

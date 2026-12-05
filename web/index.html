@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f5d50">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="icon" href="icons/livro-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>Livro</title>
+  <style>
+    html, body { background: var(--livro-page-background, #f5f4ee); }
+    body { margin: 0; }
+    #offline-status {
+      position: fixed; z-index: 10000; left: 50%; bottom: max(16px, env(safe-area-inset-bottom));
+      transform: translateX(-50%); max-width: calc(100vw - 64px); width: max-content;
+      padding: 10px 16px; border-radius: 8px; background: #213d35; color: white;
+      font: 14px/1.4 system-ui, sans-serif; text-align: center; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="offline-status" role="status" hidden></div>
+  <script src="offline.js" defer></script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

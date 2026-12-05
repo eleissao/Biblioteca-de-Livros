@@ -1,6 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
@@ -12,19 +11,6 @@ import '../data/library_repository.dart';
 import 'failures.dart';
 import 'file_storage_service.dart';
 import 'pdf_service.dart';
-
-/// Arquivo selecionado pelo usuário, já legível localmente.
-class ImportSource {
-  const ImportSource({
-    required this.file,
-    required this.displayName,
-    this.temporary = false,
-  });
-
-  final File file;
-  final String displayName;
-  final bool temporary;
-}
 
 /// Pipeline de importação de um PDF.
 ///
@@ -54,33 +40,21 @@ class ImportService {
     try {
       return await _import(source);
     } finally {
-      if (source.temporary) {
-        try {
-          if (await source.file.exists()) {
-            await source.file.delete();
-          }
-        } catch (_) {
-          // O arquivo temporário é recriado pelo seletor em outra importação.
-        }
-      }
+      await source.cleanup?.call();
     }
   }
 
   Future<BookRow> _import(ImportSource source) async {
-    final file = source.file;
-    if (!await file.exists()) {
-      throw AppFailure.fileNotFound;
-    }
-
+    final size = await source.length();
     if (p.extension(source.displayName).toLowerCase() != '.pdf') {
       throw AppFailure.invalidPdf;
     }
 
-    if (!await _hasPdfHeader(file)) {
+    if (!await _hasPdfHeader(source)) {
       throw AppFailure.invalidPdf;
     }
 
-    final hash = await _sha256(file);
+    final hash = await _sha256(source);
     final duplicate = await _library.findByHash(hash);
     if (duplicate != null) {
       throw AppFailure(
@@ -90,35 +64,33 @@ class ImportService {
       );
     }
 
-    final probe = await _pdfService.probe(file);
+    final probe = await _pdfService.probe(source.location);
     if (probe.pageCount <= 0) {
       throw AppFailure.invalidPdf;
     }
 
     final id = _uuid.v4();
-    File? storedFile;
+    String? storedPath;
     String? coverPath;
 
     try {
-      storedFile = await _storage.storePdf(id, file);
+      storedPath = await _storage.storePdf(id, source);
 
       if (probe.coverJpeg != null) {
         try {
-          final cover = await _storage.writeCover(id, probe.coverJpeg!);
-          coverPath = cover.path;
+          coverPath = await _storage.writeCover(id, probe.coverJpeg!);
         } catch (_) {
           // Capa é opcional; a interface desenha uma alternativa.
           coverPath = null;
         }
       }
 
-      final size = await file.length();
       await _library.insertBook(
         BooksCompanion.insert(
           id: id,
           title: _titleFrom(source.displayName),
           originalFileName: p.basename(source.displayName),
-          storedPath: storedFile.path,
+          storedPath: storedPath,
           coverPath: Value(coverPath),
           pageCount: probe.pageCount,
           fileSize: size,
@@ -134,13 +106,13 @@ class ImportService {
       return saved;
     } on AppFailure {
       await _storage.deleteBookFiles(
-        storedPath: storedFile?.path,
+        storedPath: storedPath,
         coverPath: coverPath,
       );
       rethrow;
     } catch (error) {
       await _storage.deleteBookFiles(
-        storedPath: storedFile?.path,
+        storedPath: storedPath,
         coverPath: coverPath,
       );
       throw AppFailure(
@@ -151,19 +123,20 @@ class ImportService {
     }
   }
 
-  Future<bool> _hasPdfHeader(File file) async {
-    final handle = await file.open();
-    try {
-      final length = await file.length();
-      final bytes = await handle.read(math.min(1024, length));
-      final header = latin1.decode(bytes, allowInvalid: true);
-      return header.contains('%PDF-');
-    } finally {
-      await handle.close();
+  Future<bool> _hasPdfHeader(ImportSource source) async {
+    const limit = 1024;
+    final header = BytesBuilder();
+    await for (final bytes in source.openRead()) {
+      final remaining = limit - header.length;
+      header.add(
+        bytes.length > remaining ? bytes.sublist(0, remaining) : bytes,
+      );
+      if (header.length == limit) break;
     }
+    return latin1.decode(header.takeBytes()).contains('%PDF-');
   }
 
-  Future<String> _sha256(File file) async {
+  Future<String> _sha256(ImportSource file) async {
     final digest = await sha256.bind(file.openRead()).first;
     return digest.toString();
   }

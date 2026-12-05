@@ -1,4 +1,6 @@
-import 'dart:io';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../app/providers.dart';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +11,7 @@ import '../app/theme/app_tokens.dart';
 /// Usa a imagem gerada na importação quando ela existe. Se a capa falhou, ou o
 /// arquivo sumiu, desenha uma alternativa com as iniciais e o emblema do tema.
 /// A importação nunca é bloqueada por falta de capa.
-class BookCover extends StatelessWidget {
+class BookCover extends ConsumerWidget {
   const BookCover({
     super.key,
     required this.title,
@@ -28,10 +30,13 @@ class BookCover extends StatelessWidget {
   final bool showShadow;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final tokens = context.tokens;
     final borderRadius = BorderRadius.circular(radius ?? tokens.radiusMedium);
-    final file = _existingFile(coverPath);
+    final path = coverPath;
+    final bytes = path == null || path.isEmpty
+        ? null
+        : ref.watch(coverBytesProvider(path)).value;
 
     return Container(
       width: width,
@@ -52,10 +57,10 @@ class BookCover extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: borderRadius,
-        child: file == null
+        child: bytes == null
             ? _Placeholder(title: title)
-            : Image.file(
-                file,
+            : Image.memory(
+                bytes,
                 fit: BoxFit.cover,
                 filterQuality: FilterQuality.medium,
                 errorBuilder: (context, error, stack) =>
@@ -63,14 +68,6 @@ class BookCover extends StatelessWidget {
               ),
       ),
     );
-  }
-
-  File? _existingFile(String? path) {
-    if (path == null || path.isEmpty) {
-      return null;
-    }
-    final file = File(path);
-    return file.existsSync() ? file : null;
   }
 }
 

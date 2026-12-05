@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -196,10 +195,10 @@ class PdfService {
   /// Abre o PDF, conta páginas e tenta gerar a capa da primeira página.
   ///
   /// Falha de capa não interrompe a importação: [PdfProbe.coverJpeg] fica nulo.
-  Future<PdfProbe> probe(File file, {int coverWidth = 560}) async {
+  Future<PdfProbe> probe(String location, {int coverWidth = 560}) async {
     PdfDocument? document;
     try {
-      document = await PdfDocument.openFile(file.path);
+      document = await PdfDocument.openFile(location);
       final pageCount = document.pages.length;
       Uint8List? cover;
       try {
@@ -255,9 +254,9 @@ class PdfService {
     }
   }
 
-  Future<PdfTextSession> openTextSession(File file) async {
+  Future<PdfTextSession> openTextSession(String location) async {
     try {
-      final document = await PdfDocument.openFile(file.path);
+      final document = await PdfDocument.openFile(location);
       return PdfTextSession._(document);
     } on PdfPasswordException {
       throw AppFailure.passwordProtected;

@@ -322,10 +322,11 @@ class _StorageCardState extends ConsumerState<_StorageCard> {
                   label: 'Capas',
                   value: formatBytes(usage.coverBytes),
                 ),
-                _StorageRow(
-                  label: 'Banco de dados',
-                  value: formatBytes(usage.databaseBytes),
-                ),
+                if (usage.databaseBytes case final bytes?)
+                  _StorageRow(
+                    label: 'Banco de dados',
+                    value: formatBytes(bytes),
+                  ),
                 const SizedBox(height: 8),
                 Text(
                   'O espaço é liberado ao excluir livros na biblioteca.',

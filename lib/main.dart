@@ -1,49 +1,19 @@
-import 'dart:io';
-
-import 'package:drift_flutter/drift_flutter.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'app/app.dart';
 import 'app/ui_prefs.dart';
 import 'app/providers.dart';
-import 'core/app_paths.dart';
-import 'data/app_database.dart';
+import 'core/platform_library.dart';
 import 'data/settings_repository.dart';
 import 'features/reader/reader_settings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await pdfrxFlutterInitialize();
-
-  if (Platform.isLinux) {
-    await windowManager.ensureInitialized();
-    const options = WindowOptions(
-      size: Size(1180, 820),
-      minimumSize: Size(420, 620),
-      center: true,
-      title: 'Livro',
-      titleBarStyle: TitleBarStyle.normal,
-    );
-    await windowManager.waitUntilReadyToShow(options, () async {
-      await windowManager.show();
-      await windowManager.focus();
-    });
-  }
-
   try {
-    final paths = await AppPaths.resolve();
-    final database = AppDatabase(
-      driftDatabase(
-        name: 'library',
-        native: DriftNativeOptions(
-          databaseDirectory: () async => paths.support,
-          tempDirectoryPath: () async => paths.temp.path,
-        ),
-      ),
-    );
+    await pdfrxFlutterInitialize();
+    final (database, storage) = await openPlatformLibrary();
     final settings = SettingsRepository(database);
     final themeValue = await settings.getValue(SettingKeys.themeId);
     final readerValue = await settings.getValue(SettingKeys.readerSettings);
@@ -53,7 +23,7 @@ Future<void> main() async {
       ProviderScope(
         overrides: [
           initialLocationProvider.overrideWithValue(lastTab),
-          appPathsProvider.overrideWithValue(paths),
+          fileStorageServiceProvider.overrideWithValue(storage),
           databaseProvider.overrideWithValue(database),
           initialThemeIdProvider.overrideWithValue(
             themeValue is String ? themeValue : 'light',
