@@ -26,21 +26,38 @@ O projeto existente foi preservado em `/home/eleissa/Livros`. Não foi renomeado
 
 ## Pesquisa de identidade visual
 
-Referências públicas consultadas em 05/12/2026:
+Referências públicas consultadas em 05/12/2026.
 
-- Friends: https://www.wbstudiotour.com/pt/tour/studio/ — ambiente Central Perk e sofá; inspirações de café, cores quentes e objetos cotidianos.
-- Grey's Anatomy: https://abc.com/show/b7d90f97-dbb2-4ab5-b141-f9cbeae53581 — hospital Grey Sloan; inspiração de ambiente médico com azuis e verdes.
-- Once Upon a Time: https://d23.com/a-to-z/once-upon-a-time-television/ — Storybrooke e contos; inspiração de livro antigo, floresta e ornamentos.
+- **Friends** usa creme de cafeteria, laranja do sofá, uma moldura amarela, marcas de xícara e cartões arredondados. [Central Perk no Warner Bros. Studio Tour](https://www.wbstudiotour.com/tour/studio/)
+- **Grey's Anatomy** usa azul acinzentado, verde cirúrgico e uma grade discreta com traçado de monitor cardíaco. [Grey Sloan Memorial Hospital na página oficial da ABC](https://abc.com/show/b7d90f97-dbb2-4ab5-b141-f9cbeae53581)
+- **Once Upon a Time** usa papel envelhecido, tipografia de livro, verde de floresta e detalhes dourados, com pinheiros e uma silhueta de castelo. [Storybrooke e os contos no arquivo da Disney](https://d23.com/a-to-z/once-upon-a-time-television/)
 
-Os desenhos existentes são vetoriais locais; nenhuma imagem desses sites foi incorporada.
+Os desenhos vetoriais originais e as fontes são renderizados localmente. A prévia usa dados de demonstração, componentes da interface e navegação entre Início e Biblioteca. O tema só é aplicado após a confirmação e a gravação no SQLite. Se a gravação falhar, o diálogo permite tentar novamente.
 
-## Validação e limites
+Os testes da Fase 2 exercitam os cinco temas, contraste dos pares de cores de texto e fundo, aplicação em Início, Biblioteca e Ajustes, navegação em layouts estreito e largo, cancelamento, falha de gravação, reabertura do banco e independência das preferências de leitura.
 
-Análise estática sem problemas e 16 testes aprovados. Builds debug Android e release Linux gerados. Os testes de importação usam serviço PDF simulado; portanto não comprovam renderização de PDFs reais. A suíte verifica cópia, duplicatas, arquivo inválido, falha de capa, exclusão restrita, progresso, serialização e registro de temas, concorrência e persistência SQLite.
+## Validação da Fase 2
 
-Ainda requer validação interativa: importação pelo seletor em cada plataforma, PDFs reais pequenos/grandes/com imagens/tabelas, zoom, retomada visual, teclado, redimensionamento, cinco temas em diferentes telas e uso Android em dispositivo. Não há Android conectado no ambiente. Não se declara a matriz manual do PLAN concluída.
+`flutter analyze` passou e os 20 testes automatizados passaram. No Ubuntu 24.04 x64, compilei a versão debug e executei o aplicativo com o contêiner sem rede. Verifiquei a troca dos cinco temas, a prévia, o redimensionamento da janela e a restauração do tema após reabrir o aplicativo. Também importei pelo seletor um PDF de três páginas com imagem e tabela, conferi a capa, abri os modos original e adaptado e retomei a página salva.
 
-Limitações: extração não inclui OCR, imagens e diagramação complexa; modo original retoma página, mas não preserva zoom e coordenada exata dentro da página. Falhas de gravação de preferências ainda precisam de tratamento de interface mais abrangente. Esses pontos impedem declarar cobertura integral do plano.
+No emulador Android 16 ARM64, instalei o APK debug e testei com modo avião e texto ampliado. Verifiquei a navegação da prévia, o cancelamento, a aplicação dos cinco temas, a restauração do tema após reabrir, a importação do mesmo PDF pelo seletor do sistema e a abertura nos modos original e adaptado.
+
+## Correção do modo adaptado
+
+A extração agora usa as coordenadas do PDF para ordenar de cima para baixo, reunir as palavras de uma mesma linha e separar os parágrafos pelo espaço vertical. O teste de regressão usa PDFium e confere texto com acentos, linhas do mesmo parágrafo, a ordem visual e uma página vazia. A análise estática passou e a suíte passou com 21 testes.
+
+Importei dois PDFs de teste no Ubuntu 24.04 x64 (contêiner sem rede) e no emulador Android 16 ARM64 (modo avião e texto ampliado). Nos dois ambientes, conferi o texto corrido na primeira página e nas páginas avançadas abaixo. Também confirmei que o PDF ilustrado retomou a página avançada ao reabrir o aplicativo.
+
+| PDF de teste | Linux | Android |
+| --- | --- | --- |
+| Texto com 320 páginas, 298 kB | 269 | 258 |
+| Texto, imagens e tabelas com 180 páginas, 55 MB | 152 | 146 |
+
+## Limites da validação
+
+A suíte de importação usa um serviço PDF simulado para testar cópia, duplicatas, arquivos inválidos, falha de capa e exclusão restrita. A validação do modo adaptado amostrou as páginas indicadas acima. A matriz completa de zoom e dispositivos físicos continua pendente.
+
+A extração do modo adaptado trabalha com texto selecionável. Imagens e a disposição original das tabelas continuam disponíveis no modo original. O modo original retoma a página com o zoom padrão. O tratamento de falhas ao salvar as preferências do leitor ainda precisa de revisão.
 
 ## Executar e distribuir
 

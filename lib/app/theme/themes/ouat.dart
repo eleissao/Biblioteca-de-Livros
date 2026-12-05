@@ -16,7 +16,7 @@ final AppTokens ouatTokens = AppTokens(
   primary: const Color(0xFF22412E),
   onPrimary: const Color(0xFFF6EEDB),
   secondary: const Color(0xFFA5781F),
-  onSecondary: const Color(0xFF2A1D08),
+  onSecondary: const Color(0xFF170F03),
   textPrimary: const Color(0xFF2B2519),
   textSecondary: const Color(0xFF6F5C3B),
   border: const Color(0xFFD8C39A),

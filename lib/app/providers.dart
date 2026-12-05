@@ -15,6 +15,7 @@ import '../data/app_database.dart';
 import '../data/library_repository.dart';
 import '../data/settings_repository.dart';
 import '../features/reader/reader_settings.dart';
+import 'theme/theme_registry.dart';
 
 /// Preenchidos no `main()` após resolver diretórios e abrir o banco.
 final appPathsProvider = Provider<AppPaths>(
@@ -88,16 +89,19 @@ final progressProvider = StreamProvider.family<ProgressRow?, String>((
 
 class ThemeController extends Notifier<String> {
   @override
-  String build() => ref.watch(initialThemeIdProvider);
+  String build() => resolveTheme(ref.watch(initialThemeIdProvider)).id;
 
   Future<void> select(String id) async {
-    if (state == id) {
+    final themeId = resolveTheme(id).id;
+    if (state == themeId) {
       return;
     }
-    state = id;
     await ref
         .read(settingsRepositoryProvider)
-        .setValue(SettingKeys.themeId, id);
+        .setValue(SettingKeys.themeId, themeId);
+    if (ref.mounted) {
+      state = themeId;
+    }
   }
 }
 

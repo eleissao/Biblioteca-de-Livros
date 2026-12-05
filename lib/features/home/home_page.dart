@@ -161,7 +161,10 @@ class _HomeContent extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
             SizedBox(
-              height: 228,
+              height:
+                  _RecentBook.coverHeight +
+                  12 +
+                  MediaQuery.textScalerOf(context).scale(56),
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: recent.length,
@@ -364,6 +367,8 @@ class _ContinueCard extends StatelessWidget {
 class _RecentBook extends StatelessWidget {
   const _RecentBook({required this.item});
 
+  static const coverHeight = 178.0;
+
   final BookWithProgress item;
 
   @override
@@ -378,11 +383,13 @@ class _RecentBook extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            BookCover(
-              title: item.book.title,
-              coverPath: item.book.coverPath,
-              width: 134,
-              height: 178,
+            Flexible(
+              child: BookCover(
+                title: item.book.title,
+                coverPath: item.book.coverPath,
+                width: 134,
+                height: coverHeight,
+              ),
             ),
             const SizedBox(height: 10),
             Text(
@@ -398,6 +405,8 @@ class _RecentBook extends StatelessWidget {
                   : item.started
                   ? 'Página ${item.progress!.page}'
                   : '${item.book.pageCount} páginas',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: text.bodySmall?.copyWith(color: tokens.textSecondary),
             ),
           ],

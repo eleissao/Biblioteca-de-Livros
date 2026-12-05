@@ -47,7 +47,7 @@ class FriendsBackdrop extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 10
       ..strokeCap = StrokeCap.round
-      ..color = tokens.secondary.withValues(alpha: 0.13);
+      ..color = const Color(0xFFE8B23A).withValues(alpha: 0.20);
     final archRect = Rect.fromLTWH(
       -size.width * 0.12,
       size.height * 0.18,
@@ -78,7 +78,8 @@ class FriendsBackdrop extends CustomPainter {
     );
 
     // Sofá laranja simplificado ao pé da tela.
-    final couch = Paint()..color = tokens.primary.withValues(alpha: 0.08);
+    final couch = Paint()
+      ..color = const Color(0xFFC65D33).withValues(alpha: 0.12);
     final couchTop = size.height * 0.86;
     final couchWidth = math.min(size.width * 0.62, 620.0);
     final left = (size.width - couchWidth) / 2;

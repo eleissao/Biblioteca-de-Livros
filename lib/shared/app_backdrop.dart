@@ -33,7 +33,9 @@ class AppBackdrop extends StatelessWidget {
         ),
         if (backdrop != null)
           Positioned.fill(
-            child: IgnorePointer(child: CustomPaint(painter: backdrop)),
+            child: IgnorePointer(
+              child: ClipRect(child: CustomPaint(painter: backdrop)),
+            ),
           ),
         child,
       ],

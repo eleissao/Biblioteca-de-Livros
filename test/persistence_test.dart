@@ -2,10 +2,59 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:livro/app/providers.dart';
+import 'package:livro/app/theme/theme_registry.dart';
 import 'package:livro/data/app_database.dart';
 import 'package:livro/data/library_repository.dart';
+import 'package:livro/data/settings_repository.dart';
+import 'package:livro/features/reader/reader_settings.dart';
 
 void main() {
+  test(
+    'reabrir o SQLite restaura o tema e as preferências do leitor',
+    () async {
+      final dir = await Directory.systemTemp.createTemp(
+        'livro_theme_persistence',
+      );
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/library.sqlite');
+      const reader = ReaderSettings.defaults;
+      final db = AppDatabase(NativeDatabase(file));
+      final container = ProviderContainer(
+        overrides: [databaseProvider.overrideWithValue(db)],
+      );
+      try {
+        final settings = container.read(settingsRepositoryProvider);
+        await settings.setValue(SettingKeys.readerSettings, reader.toJson());
+        for (final theme in appThemes.reversed) {
+          await container
+              .read(themeControllerProvider.notifier)
+              .select(theme.id);
+          expect(await settings.getValue(SettingKeys.themeId), theme.id);
+        }
+        await container.read(themeControllerProvider.notifier).select('ouat');
+      } finally {
+        container.dispose();
+        await db.close();
+      }
+
+      final reopened = AppDatabase(NativeDatabase(file));
+      addTearDown(reopened.close);
+      final settings = SettingsRepository(reopened);
+      final savedTheme = await settings.getValue(SettingKeys.themeId) as String;
+      final restarted = ProviderContainer(
+        overrides: [initialThemeIdProvider.overrideWithValue(savedTheme)],
+      );
+      addTearDown(restarted.dispose);
+      expect(restarted.read(themeControllerProvider), 'ouat');
+      expect(
+        await settings.getValue(SettingKeys.readerSettings),
+        reader.toJson(),
+      );
+    },
+  );
+
   test(
     'reabrir SQLite preserva livros e progresso; excluir remove em cascata',
     () async {

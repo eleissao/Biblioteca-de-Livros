@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:livro/app/theme/theme_builder.dart';
 import 'package:livro/app/theme/theme_registry.dart';
 import 'package:livro/features/reader/reader_settings.dart';
 
@@ -23,6 +26,36 @@ void main() {
         expect(theme.previewPalette, isNotEmpty);
         expect(theme.displayFont, isNotEmpty);
         expect(theme.bodyFont, isNotEmpty);
+      }
+    });
+
+    test('os pares de texto e fundo têm contraste de pelo menos 4,5:1', () {
+      for (final theme in appThemes) {
+        final scheme = buildThemeData(theme).colorScheme;
+        final colors = [
+          (scheme.onPrimary, scheme.primary),
+          (scheme.onSecondary, scheme.secondary),
+          (scheme.onError, scheme.error),
+          for (final background in [
+            theme.background,
+            theme.surface,
+            theme.surfaceVariant,
+          ]) ...[
+            (theme.textPrimary, background),
+            (theme.textSecondary, background),
+            (theme.primary, background),
+          ],
+        ];
+        for (final (foreground, background) in colors) {
+          final a = foreground.computeLuminance();
+          final b = background.computeLuminance();
+          final contrast = (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05);
+          expect(
+            contrast,
+            greaterThanOrEqualTo(4.5),
+            reason: '${theme.name} · $foreground sobre $background',
+          );
+        }
       }
     });
   });

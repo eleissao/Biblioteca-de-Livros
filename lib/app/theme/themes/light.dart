@@ -14,7 +14,7 @@ final AppTokens lightTokens = AppTokens(
   primary: const Color(0xFF2F5D50),
   onPrimary: const Color(0xFFFFFFFF),
   secondary: const Color(0xFFB07D3B),
-  onSecondary: const Color(0xFFFFFFFF),
+  onSecondary: const Color(0xFF211A11),
   textPrimary: const Color(0xFF22201C),
   textSecondary: const Color(0xFF6B665D),
   border: const Color(0xFFDCD6CA),

@@ -19,7 +19,7 @@ ThemeData buildThemeData(AppTokens t) {
         surface: t.surface,
         onSurface: t.textPrimary,
         error: t.danger,
-        onError: Colors.white,
+        onError: t.isDark ? t.background : Colors.white,
         outline: t.border,
         outlineVariant: t.border,
         surfaceContainerHighest: t.surfaceVariant,

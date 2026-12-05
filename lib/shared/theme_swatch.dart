@@ -46,43 +46,44 @@ class ThemeSwatch extends StatelessWidget {
                   Expanded(
                     child: Text(
                       tokens.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleMedium
                           ?.copyWith(color: current.textPrimary),
                     ),
                   ),
-                  if (selected)
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 20,
-                      color: current.primary,
+                  if (selected) ...[
+                    const SizedBox(width: 8),
+                    Tooltip(
+                      message: 'Tema atual',
+                      child: Icon(
+                        Icons.check_circle_rounded,
+                        size: 20,
+                        color: current.primary,
+                      ),
                     ),
+                  ],
                 ],
               ),
               const SizedBox(height: 4),
               Text(
                 tokens.description,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: current.textSecondary),
               ),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final color in tokens.previewPalette)
                     Container(
                       width: 18,
                       height: 18,
-                      margin: const EdgeInsets.only(right: 6),
                       decoration: BoxDecoration(
                         color: color,
                         shape: BoxShape.circle,
                         border: Border.all(color: current.border, width: 1),
                       ),
                     ),
-                  const Spacer(),
                   Icon(
                     tokens.isDark
                         ? Icons.dark_mode_outlined
@@ -145,12 +146,18 @@ class _Preview extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      if (emblem != null)
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CustomPaint(painter: emblem),
-                        ),
+                      SizedBox(
+                        width: 34,
+                        height: 34,
+                        child: emblem != null
+                            ? CustomPaint(painter: emblem)
+                            : Icon(
+                                tokens.isDark
+                                    ? Icons.dark_mode_outlined
+                                    : Icons.light_mode_outlined,
+                                color: tokens.primary,
+                              ),
+                      ),
                       const SizedBox(width: 6),
                       Container(
                         width: 46,

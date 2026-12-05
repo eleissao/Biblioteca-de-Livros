@@ -74,21 +74,12 @@ class PdfTextSession {
       );
     }
 
-    fragments.sort((a, b) {
-      final dy = a.bounds.top - b.bounds.top;
-      if (dy.abs() > 1.5) {
-        return dy.compareTo(0);
-      }
-      return a.bounds.left.compareTo(b.bounds.left);
-    });
+    // Em coordenadas de PDF, Y aumenta da base para o topo da página.
+    fragments.sort((a, b) => b.bounds.top.compareTo(a.bounds.top));
 
     final lines = <_Line>[];
     for (final fragment in fragments) {
-      final height = math.max(
-        fragment.bounds.bottom - fragment.bounds.top,
-        1.0,
-      );
-      if (lines.isNotEmpty && lines.last.accepts(fragment, height)) {
+      if (lines.isNotEmpty && lines.last.accepts(fragment)) {
         lines.last.add(fragment);
       } else {
         lines.add(_Line(fragment));
@@ -104,7 +95,7 @@ class PdfTextSession {
       if (value.isEmpty) {
         continue;
       }
-      final gap = previousBottom == null ? 0.0 : line.top - previousBottom;
+      final gap = previousBottom == null ? 0.0 : previousBottom - line.top;
       final newParagraph =
           previousBottom != null &&
           gap > math.max(previousHeight ?? line.height, 1.0) * 0.85;
@@ -148,7 +139,7 @@ class PdfTextSession {
         continue;
       }
       final previous = buffer.toString();
-      if (previous.endsWith('-') || previous.endsWith('—')) {
+      if (previous.endsWith('-') || previous.endsWith('\u00AD')) {
         // Hifenização quebrada entre linhas: junta a palavra.
         buffer
           ..clear()
@@ -174,21 +165,18 @@ class _Line {
   final double top;
   double bottom;
 
-  double get height => math.max(bottom - top, 1.0);
+  double get height => math.max(top - bottom, 1.0);
 
-  bool accepts(PdfPageTextFragment fragment, double height) {
+  bool accepts(PdfPageTextFragment fragment) {
     final overlap =
-        math.min(bottom, fragment.bounds.bottom) -
-        math.max(top, fragment.bounds.top);
-    return overlap >
-        math.min(height, fragment.bounds.bottom - fragment.bounds.top) * 0.4;
+        math.min(top, fragment.bounds.top) -
+        math.max(bottom, fragment.bounds.bottom);
+    return overlap > math.min(height, fragment.bounds.height) * 0.4;
   }
 
   void add(PdfPageTextFragment fragment) {
     _fragments.add(fragment);
-    if (fragment.bounds.bottom > bottom) {
-      bottom = fragment.bounds.bottom;
-    }
+    bottom = math.min(bottom, fragment.bounds.bottom);
   }
 
   String get text {

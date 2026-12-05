@@ -33,32 +33,50 @@ class SettingsPage extends ConsumerWidget {
           SectionTitle(title: 'Aparência'),
           const SizedBox(height: 12),
           SoftCard(
-            child: Row(
-              children: [
-                const ThemeEmblem(size: 52),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(tokens.name, style: text.titleLarge),
-                      const SizedBox(height: 4),
-                      Text(
-                        tokens.description,
-                        style: text.bodyMedium?.copyWith(
-                          color: tokens.textSecondary,
-                        ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final details = Row(
+                  children: [
+                    const ThemeEmblem(size: 52),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(tokens.name, style: text.titleLarge),
+                          const SizedBox(height: 4),
+                          Text(
+                            tokens.description,
+                            style: text.bodyMedium?.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                OutlinedButton.icon(
+                    ),
+                  ],
+                );
+                final action = OutlinedButton(
                   onPressed: () => context.go('/themes'),
-                  icon: const Icon(Icons.palette_outlined),
-                  label: const Text('Explorar temas'),
-                ),
-              ],
+                  child: const Text(
+                    'Explorar temas',
+                    textAlign: TextAlign.center,
+                  ),
+                );
+                if (constraints.maxWidth < 640) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [details, const SizedBox(height: 12), action],
+                  );
+                }
+                return Row(
+                  children: [
+                    Expanded(child: details),
+                    const SizedBox(width: 12),
+                    action,
+                  ],
+                );
+              },
             ),
           ),
           const SizedBox(height: 26),
